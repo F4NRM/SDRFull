@@ -2495,8 +2495,16 @@ use sdroxide_types::{
 /// chain uses. The radio configuration crosses whole in both a command and an
 /// event, so this is a positional break.
 /// `PROTO_VERSION` 308 → 309, `VERSION_BYTE` 0x80 → 0x81.
-pub const PROTO_VERSION: u16 = 309;
-const VERSION_BYTE: u8 = 0x81;
+///
+/// v310: **the CW peak filter's command carries its parts one by one.**
+/// `Command::SetCwPeak` was `{ rx, peak: CwPeak }` and is now
+/// `{ rx, on, width_hz, gain_db }`, each an `Option`, so a change still on its
+/// way is not undone by a client's older copy of the state (rigctl's `U APF 1`
+/// and `L APF 0.5` sent together switched the filter back off). Same place in
+/// `Command`, different fields, so a v309 peer misreads that one command.
+/// `PROTO_VERSION` 309 → 310, `VERSION_BYTE` 0x81 → 0x82.
+pub const PROTO_VERSION: u16 = 310;
+const VERSION_BYTE: u8 = 0x82;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProtoError {
@@ -3861,7 +3869,7 @@ mod tests {
         // v296: the SSTV clock layer (`TextLayer::clock`) appended at the tail
         // of a `Composer` layer, which rides the picture preset messages.
         // v300: the theme-from-a-file at the tail of `ClientScreen`.
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
         // v297: the strip height at the tail of `ClientScreen`, and it comes
         // back as sent — with, since v300, the theme file's name and text.
         let screen_text = "name = \"Vending machines\"\n".to_string();
@@ -3944,7 +3952,7 @@ mod tests {
             }
             other => panic!("the answer did not round-trip: {other:?}"),
         }
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
     }
 
     /// v301: the desk microphone and the pedal (issue #636) ride the wire, and
@@ -3995,7 +4003,7 @@ mod tests {
         let back: sdroxide_types::StationConfig =
             postcard::from_bytes(&postcard::to_allocvec(&station).unwrap()).unwrap();
         assert_eq!(back.ptt_inputs, cfg);
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
     }
 
     /// v302: the browser's microphone and pedal are kept on the server, and their
@@ -4020,7 +4028,7 @@ mod tests {
         assert_eq!(decode::<ServerMsg>(&bytes).unwrap(), down);
         let prev = ServerMsg::PttInputsStatus(Box::default());
         assert_eq!(bytes[1], encode(&prev).unwrap()[1] + 1, "OperatorPtt must be last");
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
     }
 
     /// v286: the QRZ card rides `CallsignResult` — photo, age and all.
@@ -4042,7 +4050,7 @@ mod tests {
             ServerMsg::CallsignResult(back) => assert_eq!(back, info),
             other => panic!("the card did not round-trip: {other:?}"),
         }
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
     }
 
     /// The VOR read-out rides the wire whole, locked or not, and the message is
@@ -4624,7 +4632,20 @@ mod tests {
     fn roundtrip_cw_peak() {
         let peak = sdroxide_types::CwPeak { on: true, width_hz: 50.0, gain_db: 12.5 };
         for rx in [sdroxide_types::RxId::Main, sdroxide_types::RxId::Sub] {
-            let m = ClientMsg::Command(Command::SetCwPeak { rx, peak });
+            let m = ClientMsg::Command(Command::SetCwPeak {
+                rx,
+                on: Some(true),
+                width_hz: Some(50.0),
+                gain_db: Some(12.5),
+            });
+            assert_eq!(decode::<ClientMsg>(&encode(&m).unwrap()).unwrap(), m);
+            // A part left out stays left out, rather than decoding as a value.
+            let m = ClientMsg::Command(Command::SetCwPeak {
+                rx,
+                on: None,
+                width_hz: Some(110.0),
+                gain_db: None,
+            });
             assert_eq!(decode::<ClientMsg>(&encode(&m).unwrap()).unwrap(), m);
         }
         let mut state = RadioState::default();
@@ -5203,14 +5224,14 @@ mod tests {
         let ServerMsg::Ft8Status(s) = back else { panic!("not a status") };
         assert!(!s.config.wefax_auto_slant);
         assert_eq!(s.config.wefax_slant_ppm, -37.5);
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
     }
 
     /// v289: the satellite lock's CTCSS tone rides the end of `SatLockConfig`,
     /// and the rig's own keying the end of `TxState`; the version is pinned.
     #[test]
     fn the_sat_lock_tone_and_the_rig_keyed_flag_round_trip() {
-        assert_eq!((PROTO_VERSION, VERSION_BYTE), (309, 0x81));
+        assert_eq!((PROTO_VERSION, VERSION_BYTE), (310, 0x82));
         let cfg = sdroxide_types::SatLockConfig {
             norad_id: 25544,
             ctcss_hz: Some(67.0),
