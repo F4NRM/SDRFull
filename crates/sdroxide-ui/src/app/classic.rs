@@ -620,6 +620,7 @@ impl super::SdroxideApp {
         });
         classic_row(ui, &tr!("topbar-tune-2"), |ui| {
             self.tx_tune_chip(ui, cmds);
+            self.tx_two_tone_chip(ui, cmds);
             self.tx_tune_level(ui, cmds);
         });
         // One of these two, never both: in a digital mode the microphone
